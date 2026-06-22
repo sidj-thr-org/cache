@@ -1,0 +1,70 @@
+name: Cache Overwrite Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  # Job 1: Save a file to cache under static key "test-cache-v1"
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create original file
+        run: |
+          mkdir -p ~/cache-dir
+          echo "original-content" > ~/cache-dir/model.txt
+          echo "File written: $(cat ~/cache-dir/model.txt)"
+
+      - name: Save cache (first write)
+        uses: actions/cache/save@v4
+        with:
+          path: ~/cache-dir
+          key: test-cache-v1
+
+  # Job 2: Restore, modify the file, then attempt to save with the SAME key
+  attempt-overwrite:
+    needs: seed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/cache-dir
+          key: test-cache-v1
+
+      - name: Show restored content
+        run: |
+          echo "cache-hit: ${{ steps.restore.outputs.cache-hit }}"
+          echo "File content: $(cat ~/cache-dir/model.txt)"
+
+      - name: Modify the file (simulate model replacement)
+        run: |
+          echo "updated-content" > ~/cache-dir/model.txt
+          echo "File is now: $(cat ~/cache-dir/model.txt)"
+
+      - name: Attempt to save with the same key (expect REJECTION)
+        id: save-attempt
+        uses: actions/cache/save@v4
+        with:
+          path: ~/cache-dir
+          key: test-cache-v1
+
+  # Job 3: Restore once more to prove what GitHub actually stored
+  verify:
+    needs: attempt-overwrite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore cache (final check)
+        id: restore-final
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/cache-dir
+          key: test-cache-v1
+
+      - name: Show what's actually in the cache
+        run: |
+          echo "cache-hit: ${{ steps.restore-final.outputs.cache-hit }}"
+          echo "File content: $(cat ~/cache-dir/model.txt)"
+          echo ""
+          echo "If the content is 'original-content' → save was REJECTED (immutable)"
+          echo "If the content is 'updated-content'  → save was ACCEPTED (overwrite allowed)"
